@@ -79,6 +79,7 @@ CREATE TABLE assignments (
     description TEXT DEFAULT NULL,
     due_date DATETIME DEFAULT NULL,
     max_score DECIMAL(6,2) NOT NULL DEFAULT 100,
+    allow_upload TINYINT(1) NOT NULL DEFAULT 0,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;

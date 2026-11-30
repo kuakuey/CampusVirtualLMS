@@ -170,10 +170,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $description = trim($_POST['description'] ?? '');
         $due = $_POST['due_date'] ?? null;
         $max = (float) ($_POST['max_score'] ?? 100);
+        $allowUpload = !empty($_POST['allow_upload']) ? 1 : 0;
         if ($title !== '') {
             $due = $due ? date('Y-m-d H:i:s', strtotime($due)) : null;
-            $stmt = bd()->prepare('INSERT INTO assignments (course_id, title, description, due_date, max_score) VALUES (?,?,?,?,?)');
-            $stmt->execute([$id, $title, $description, $due, $max]);
+            $stmt = bd()->prepare('INSERT INTO assignments (course_id, title, description, due_date, max_score, allow_upload) VALUES (?,?,?,?,?,?)');
+            $stmt->execute([$id, $title, $description, $due, $max, $allowUpload]);
             mensaje_flash('success', 'Tarea creada.');
         }
         redirigir("curso.php?id=$id&pestaña=tareas");
@@ -187,21 +188,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirigir("curso.php?id=$id&pestaña=tareas");
     }
 
+    if ($accion === 'toggle_subida_tarea' && $esPropietario) {
+        $aid = (int) ($_POST['assignment_id'] ?? 0);
+        $stmt = bd()->prepare('UPDATE assignments SET allow_upload = IF(allow_upload = 1, 0, 1) WHERE id = ? AND course_id = ?');
+        $stmt->execute([$aid, $id]);
+        mensaje_flash('success', 'Configuración de subida actualizada.');
+        redirigir("curso.php?id=$id&pestaña=tareas");
+    }
+
     if ($accion === 'entregar_tarea' && $matriculado) {
         $aid = (int) ($_POST['assignment_id'] ?? 0);
         $content = trim($_POST['content'] ?? '');
-        $check = bd()->prepare('SELECT id FROM assignments WHERE id = ? AND course_id = ?');
+        $check = bd()->prepare('SELECT id, allow_upload FROM assignments WHERE id = ? AND course_id = ?');
         $check->execute([$aid, $id]);
-        if ($check->fetch()) {
+        if ($tarea = $check->fetch()) {
+            $permiteSubida = !empty($tarea['allow_upload']);
             $filePath = null;
-            if (!empty($_FILES['file']['name'])) {
+            if ($permiteSubida && !empty($_FILES['file']['name'])) {
                 $filePath = subir_archivo($_FILES['file'], 'entregas');
             }
             $exists = bd()->prepare('SELECT id FROM submissions WHERE assignment_id = ? AND student_id = ?');
             $exists->execute([$aid, $usuario['id']]);
             if ($row = $exists->fetch()) {
-                $stmt = bd()->prepare('UPDATE submissions SET content=?, file_path=COALESCE(?, file_path), submitted_at=NOW() WHERE id=?');
-                $stmt->execute([$content, $filePath, $row['id']]);
+                if ($permiteSubida) {
+                    $stmt = bd()->prepare('UPDATE submissions SET content=?, file_path=COALESCE(?, file_path), submitted_at=NOW() WHERE id=?');
+                    $stmt->execute([$content, $filePath, $row['id']]);
+                } else {
+                    $stmt = bd()->prepare('UPDATE submissions SET content=?, submitted_at=NOW() WHERE id=?');
+                    $stmt->execute([$content, $row['id']]);
+                }
             } else {
                 $stmt = bd()->prepare('INSERT INTO submissions (assignment_id, student_id, content, file_path) VALUES (?,?,?,?)');
                 $stmt->execute([$aid, $usuario['id'], $content, $filePath]);
@@ -895,7 +910,10 @@ require_once __DIR__ . '/includes/encabezado.php';
                     <div class="empty-state"><i class="bi bi-clipboard"></i><p class="mb-0">No hay tareas.</p></div>
                 <?php else: ?>
                     <?php foreach ($tareas as $asg): ?>
-                        <?php $sub = $mySubmissions[(int) $asg['id']] ?? null; ?>
+                        <?php
+                        $sub = $mySubmissions[(int) $asg['id']] ?? null;
+                        $permiteSubida = !empty($asg['allow_upload']);
+                        ?>
                         <div class="assignment-item flex-column align-items-stretch">
                             <div class="d-flex justify-content-between gap-2 flex-wrap">
                                 <div>
@@ -903,22 +921,36 @@ require_once __DIR__ . '/includes/encabezado.php';
                                     <div class="small text-muted">
                                         Máx. <?= number_format((float) $asg['max_score'], 0) ?> pts
                                         <?php if ($asg['due_date']): ?> · Vence <?= formatear_fecha($asg['due_date'], true) ?><?php endif; ?>
+                                        · <?= $permiteSubida ? 'Subida habilitada' : 'Sin subida de archivos' ?>
                                     </div>
                                 </div>
-                                <?php if ($esPropietario && $puedeEliminar): ?>
-                                <form method="post" onsubmit="return confirm('¿Eliminar tarea?');">
-                                    <?= campo_csrf() ?>
-                                    <input type="hidden" name="accion" value="eliminar_tarea">
-                                    <input type="hidden" name="assignment_id" value="<?= (int) $asg['id'] ?>">
-                                    <button class="btn btn-sm btn-outline-danger" type="submit"><i class="bi bi-trash"></i></button>
-                                </form>
-                                <?php elseif ($sub): ?>
-                                    <span class="badge <?= isset($sub['score']) ? 'bg-success' : 'bg-warning text-dark' ?>">
-                                        <?= isset($sub['score']) ? 'Nota: ' . $sub['score'] : 'Entregado' ?>
-                                    </span>
-                                <?php endif; ?>
+                                <div class="d-flex gap-2 align-items-start flex-wrap">
+                                    <?php if ($esPropietario): ?>
+                                    <form method="post">
+                                        <?= campo_csrf() ?>
+                                        <input type="hidden" name="accion" value="toggle_subida_tarea">
+                                        <input type="hidden" name="assignment_id" value="<?= (int) $asg['id'] ?>">
+                                        <button class="btn btn-sm <?= $permiteSubida ? 'btn-success' : 'btn-outline-secondary' ?>" type="submit">
+                                            <i class="bi bi-upload"></i>
+                                            <?= $permiteSubida ? 'Subida activa' : 'Habilitar subida' ?>
+                                        </button>
+                                    </form>
+                                    <?php endif; ?>
+                                    <?php if ($esPropietario && $puedeEliminar): ?>
+                                    <form method="post" onsubmit="return confirm('¿Eliminar tarea?');">
+                                        <?= campo_csrf() ?>
+                                        <input type="hidden" name="accion" value="eliminar_tarea">
+                                        <input type="hidden" name="assignment_id" value="<?= (int) $asg['id'] ?>">
+                                        <button class="btn btn-sm btn-outline-danger" type="submit"><i class="bi bi-trash"></i></button>
+                                    </form>
+                                    <?php elseif ($sub): ?>
+                                        <span class="badge <?= isset($sub['score']) ? 'bg-success' : 'bg-warning text-dark' ?>">
+                                            <?= isset($sub['score']) ? 'Nota: ' . $sub['score'] : 'Entregado' ?>
+                                        </span>
+                                    <?php endif; ?>
+                                </div>
                             </div>
-                            <?php if ($asg['description']): ?><p class="small mb-2 mt-2"><?= nl2br(escapar($asg['description'])) ?></p><?php endif; ?>
+                            <?php if ($asg['description']): ?><p class="small mb-2 mt-2"><?= texto_con_enlaces($asg['description']) ?></p><?php endif; ?>
 
                             <?php if ($matriculado && !$esPropietario): ?>
                                 <?php if ($sub && isset($sub['feedback']) && $sub['feedback']): ?>
@@ -932,6 +964,7 @@ require_once __DIR__ . '/includes/encabezado.php';
                                         <label class="form-label small">Tu respuesta</label>
                                         <textarea name="content" class="form-control form-control-sm" rows="3"><?= escapar($sub['content'] ?? '') ?></textarea>
                                     </div>
+                                    <?php if ($permiteSubida): ?>
                                     <div class="mb-2">
                                         <label class="form-label small">Archivo (opcional)</label>
                                         <input type="file" name="file" class="form-control form-control-sm">
@@ -939,6 +972,11 @@ require_once __DIR__ . '/includes/encabezado.php';
                                             <small class="text-muted">Archivo actual: <a href="<?= URL_APP ?>/subidas/<?= escapar($sub['file_path']) ?>" target="_blank">Descargar</a></small>
                                         <?php endif; ?>
                                     </div>
+                                    <?php elseif (!empty($sub['file_path'])): ?>
+                                        <div class="mb-2">
+                                            <small class="text-muted">Archivo adjunto: <a href="<?= URL_APP ?>/subidas/<?= escapar($sub['file_path']) ?>" target="_blank">Descargar</a></small>
+                                        </div>
+                                    <?php endif; ?>
                                     <button class="btn btn-sm btn-primary" type="submit"><?= $sub ? 'Actualizar entrega' : 'Enviar entrega' ?></button>
                                 </form>
                             <?php endif; ?>
@@ -1015,6 +1053,10 @@ require_once __DIR__ . '/includes/encabezado.php';
                     <div class="mb-3">
                         <label class="form-label">Puntaje máximo</label>
                         <input type="number" name="max_score" class="form-control" value="100" step="0.01">
+                    </div>
+                    <div class="form-check form-switch mb-3">
+                        <input class="form-check-input" type="checkbox" role="switch" name="allow_upload" value="1" id="allow_upload_tarea">
+                        <label class="form-check-label" for="allow_upload_tarea">Habilitar subida de archivos</label>
                     </div>
                     <button class="btn btn-primary w-100" type="submit">Crear tarea</button>
                 </form>

@@ -6,6 +6,34 @@ function escapar(?string $valor): string
     return htmlspecialchars($valor ?? '', ENT_QUOTES, 'UTF-8');
 }
 
+/** Escapa el texto, convierte URLs http(s) en enlaces y respeta saltos de línea. */
+function texto_con_enlaces(?string $texto): string
+{
+    $seguro = escapar($texto);
+    if ($seguro === '') {
+        return '';
+    }
+
+    $conEnlaces = preg_replace_callback(
+        '#https?://[^\s<]+#i',
+        static function (array $coincidencias): string {
+            $url = $coincidencias[0];
+            $sufijo = '';
+            if (preg_match('/[.,;:!?)\]]+$/', $url, $final)) {
+                $sufijo = $final[0];
+                $url = substr($url, 0, -strlen($sufijo));
+            }
+            if ($url === '') {
+                return $coincidencias[0];
+            }
+            return '<a href="' . $url . '" target="_blank" rel="noopener noreferrer">' . $url . '</a>' . $sufijo;
+        },
+        $seguro
+    );
+
+    return nl2br($conEnlaces ?? $seguro);
+}
+
 function ruta_app_base(): string
 {
     $ruta = parse_url(URL_APP, PHP_URL_PATH) ?: '';
