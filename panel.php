@@ -27,22 +27,24 @@ if ($usuario['role'] === 'admin' || $usuario['role'] === 'gestor') {
     );
     $cursosRecientes = $stmt->fetchAll();
 } elseif ($usuario['role'] === 'teacher') {
-    $tid = $usuario['id'];
+    $tid = (int) $usuario['id'];
+    $paramsDocente = parametros_cursos_docente($tid);
+    $condCursos = condicion_sql_cursos_docente('c');
     $stats = [
-        ['label' => 'Mis cursos', 'value' => contar_consulta('SELECT COUNT(*) FROM courses WHERE teacher_id = ?', [$tid]), 'icon' => 'bi-journal-bookmark', 'class' => 'icon-teal'],
-        ['label' => 'Estudiantes', 'value' => contar_consulta('SELECT COUNT(DISTINCT e.student_id) FROM enrollments e JOIN courses c ON c.id = e.course_id WHERE c.teacher_id = ? AND e.status = "active"', [$tid]), 'icon' => 'bi-people', 'class' => 'icon-navy'],
-        ['label' => 'Tareas', 'value' => contar_consulta('SELECT COUNT(*) FROM assignments a JOIN courses c ON c.id = a.course_id WHERE c.teacher_id = ?', [$tid]), 'icon' => 'bi-clipboard-check', 'class' => 'icon-amber'],
-        ['label' => 'Por calificar', 'value' => contar_consulta('SELECT COUNT(*) FROM submissions s JOIN assignments a ON a.id = s.assignment_id JOIN courses c ON c.id = a.course_id LEFT JOIN grades g ON g.submission_id = s.id WHERE c.teacher_id = ? AND g.id IS NULL', [$tid]), 'icon' => 'bi-pencil-square', 'class' => 'icon-rose'],
+        ['label' => 'Mis cursos', 'value' => contar_consulta('SELECT COUNT(*) FROM courses c WHERE ' . $condCursos, $paramsDocente), 'icon' => 'bi-journal-bookmark', 'class' => 'icon-teal'],
+        ['label' => 'Estudiantes', 'value' => contar_consulta('SELECT COUNT(DISTINCT e.student_id) FROM enrollments e JOIN courses c ON c.id = e.course_id WHERE ' . $condCursos . ' AND e.status = "active"', $paramsDocente), 'icon' => 'bi-people', 'class' => 'icon-navy'],
+        ['label' => 'Tareas', 'value' => contar_consulta('SELECT COUNT(*) FROM assignments a JOIN courses c ON c.id = a.course_id WHERE ' . $condCursos, $paramsDocente), 'icon' => 'bi-clipboard-check', 'class' => 'icon-amber'],
+        ['label' => 'Por calificar', 'value' => contar_consulta('SELECT COUNT(*) FROM submissions s JOIN assignments a ON a.id = s.assignment_id JOIN courses c ON c.id = a.course_id LEFT JOIN grades g ON g.submission_id = s.id WHERE ' . $condCursos . ' AND g.id IS NULL', $paramsDocente), 'icon' => 'bi-pencil-square', 'class' => 'icon-rose'],
     ];
     $stmt = bd()->prepare(
         'SELECT c.*, cat.name AS category_name,
                 (SELECT COUNT(*) FROM enrollments e WHERE e.course_id = c.id AND e.status = "active") AS students
          FROM courses c
          LEFT JOIN categories cat ON cat.id = c.category_id
-         WHERE c.teacher_id = ? AND c.status NOT IN ("draft", "archived")
+         WHERE ' . $condCursos . ' AND c.status NOT IN ("draft", "archived")
          ORDER BY c.created_at DESC'
     );
-    $stmt->execute([$tid]);
+    $stmt->execute($paramsDocente);
     $cursosRecientes = $stmt->fetchAll();
 
     $stmt = bd()->prepare(
@@ -52,10 +54,10 @@ if ($usuario['role'] === 'admin' || $usuario['role'] === 'gestor') {
          JOIN courses c ON c.id = a.course_id
          JOIN users u ON u.id = s.student_id
          LEFT JOIN grades g ON g.submission_id = s.id
-         WHERE c.teacher_id = ? AND g.id IS NULL
+         WHERE ' . $condCursos . ' AND g.id IS NULL
          ORDER BY s.submitted_at DESC LIMIT 8'
     );
-    $stmt->execute([$tid]);
+    $stmt->execute($paramsDocente);
     $pendientes = $stmt->fetchAll();
 } else {
     $sid = $usuario['id'];

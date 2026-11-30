@@ -338,6 +338,19 @@ if ($pestaña === 'asistencia') {
 // --- Datos por pestaña ---
 $subcursos = obtener_subcursos_curso($id);
 $lecciones = obtener_lecciones_curso($id);
+// Docente de módulo (no titular): solo ve los módulos que imparte
+if (!$esPropietario && $usuario['role'] === 'teacher' && $esDocenteAsignado) {
+    $idDocenteActual = (int) $usuario['id'];
+    $subcursos = array_values(array_filter($subcursos, static function (array $subcurso) use ($idDocenteActual): bool {
+        return (int) ($subcurso['teacher_id'] ?? 0) === $idDocenteActual;
+    }));
+    $idsModulosDocente = array_map(static function (array $subcurso): int {
+        return (int) $subcurso['id'];
+    }, $subcursos);
+    $lecciones = array_values(array_filter($lecciones, static function (array $leccion) use ($idsModulosDocente): bool {
+        return in_array((int) ($leccion['subcourse_id'] ?? 0), $idsModulosDocente, true);
+    }));
+}
 $docentes = $esPropietario ? obtener_docentes_activos() : [];
 $mostrarSubcursos = count($subcursos) > 1;
 $leccionesPorSubcurso = [];

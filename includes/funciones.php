@@ -580,6 +580,33 @@ function es_docente_modulo_curso(int $idCurso, ?int $idUsuario = null): bool
     return (bool) $consulta->fetch();
 }
 
+/** Condición SQL: el docente es titular del curso o imparte al menos un módulo. */
+function condicion_sql_cursos_docente(string $aliasCurso = 'c'): string
+{
+    return "({$aliasCurso}.teacher_id = ? OR EXISTS (
+        SELECT 1 FROM subcourses sc_imp
+        WHERE sc_imp.course_id = {$aliasCurso}.id AND sc_imp.teacher_id = ?
+    ))";
+}
+
+function parametros_cursos_docente(int $idDocente): array
+{
+    return [$idDocente, $idDocente];
+}
+
+function docente_imparte_curso(array $curso, ?int $idDocente = null): bool
+{
+    $idDocente = $idDocente ?? (int) (usuario_actual()['id'] ?? 0);
+    $idCurso = (int) ($curso['id'] ?? 0);
+    if ($idCurso < 1 || $idDocente < 1) {
+        return false;
+    }
+    if ((int) ($curso['teacher_id'] ?? 0) === $idDocente) {
+        return true;
+    }
+    return es_docente_modulo_curso($idCurso, $idDocente);
+}
+
 function id_video_youtube(?string $url): ?string
 {
     if (!$url || !preg_match('/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([\w-]+)/', $url, $coincidencias)) {
@@ -1136,8 +1163,10 @@ function cursos_para_asistencia(array $usuario): array
         return $consulta->fetchAll();
     }
     if ($usuario['role'] === 'teacher') {
-        $consulta = bd()->prepare('SELECT id, title, code FROM courses WHERE teacher_id = ? ORDER BY title');
-        $consulta->execute([$usuario['id']]);
+        $consulta = bd()->prepare(
+            'SELECT id, title, code FROM courses WHERE ' . condicion_sql_cursos_docente('courses') . ' ORDER BY title'
+        );
+        $consulta->execute(parametros_cursos_docente((int) $usuario['id']));
         return $consulta->fetchAll();
     }
     $consulta = bd()->prepare(

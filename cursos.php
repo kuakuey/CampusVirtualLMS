@@ -33,8 +33,8 @@ $sql = 'SELECT c.*, u.name AS teacher_name, cat.name AS category_name,
 $params = [];
 
 if ($usuario['role'] === 'teacher') {
-    $sql .= ' AND c.teacher_id = ?';
-    $params[] = $usuario['id'];
+    $sql .= ' AND ' . condicion_sql_cursos_docente('c');
+    array_push($params, ...parametros_cursos_docente((int) $usuario['id']));
 } elseif ($usuario['role'] === 'student') {
     $sql .= ' AND EXISTS (SELECT 1 FROM enrollments e WHERE e.course_id = c.id AND e.student_id = ? AND e.status = "active")';
     $params[] = $usuario['id'];
