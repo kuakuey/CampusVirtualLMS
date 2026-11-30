@@ -391,6 +391,7 @@ function acceso_curso(array $curso, ?array $usuario = null): array
         'permitido' => false,
         'es_propietario' => false,
         'docente_modulo' => false,
+        'docente_colega' => false,
         'mostrar_progreso' => false,
     ];
     if (!$usuario) {
@@ -402,15 +403,20 @@ function acceso_curso(array $curso, ?array $usuario = null): array
     $docenteModulo = !$esPropietario
         && ($usuario['role'] ?? '') === 'teacher'
         && es_docente_modulo_curso($idCurso, (int) $usuario['id']);
+    // Si imparte al menos un curso/módulo, puede consultar el resto (sin poderes de edición).
+    $docenteColega = !$esPropietario && !$docenteModulo
+        && ($usuario['role'] ?? '') === 'teacher'
+        && docente_imparte_algun_curso((int) $usuario['id']);
     $matriculado = false;
-    if (($usuario['role'] ?? '') === 'student' || (!$esPropietario && !$docenteModulo)) {
+    if (($usuario['role'] ?? '') === 'student' || (!$esPropietario && !$docenteModulo && !$docenteColega)) {
         $matriculado = esta_matriculado($idCurso, (int) $usuario['id']);
     }
 
     return [
-        'permitido' => $esPropietario || $docenteModulo || $matriculado,
+        'permitido' => $esPropietario || $docenteModulo || $docenteColega || $matriculado,
         'es_propietario' => $esPropietario,
         'docente_modulo' => $docenteModulo,
+        'docente_colega' => $docenteColega,
         'mostrar_progreso' => ($usuario['role'] ?? '') === 'student' && $matriculado,
     ];
 }
@@ -605,6 +611,20 @@ function docente_imparte_curso(array $curso, ?int $idDocente = null): bool
         return true;
     }
     return es_docente_modulo_curso($idCurso, $idDocente);
+}
+
+/** True si el docente es titular o imparte módulo en al menos un curso. */
+function docente_imparte_algun_curso(?int $idDocente = null): bool
+{
+    $idDocente = $idDocente ?? (int) (usuario_actual()['id'] ?? 0);
+    if ($idDocente < 1) {
+        return false;
+    }
+    $consulta = bd()->prepare(
+        'SELECT 1 FROM courses c WHERE ' . condicion_sql_cursos_docente('c') . ' LIMIT 1'
+    );
+    $consulta->execute(parametros_cursos_docente($idDocente));
+    return (bool) $consulta->fetchColumn();
 }
 
 function id_video_youtube(?string $url): ?string
@@ -1163,10 +1183,10 @@ function cursos_para_asistencia(array $usuario): array
         return $consulta->fetchAll();
     }
     if ($usuario['role'] === 'teacher') {
-        $consulta = bd()->prepare(
-            'SELECT id, title, code FROM courses WHERE ' . condicion_sql_cursos_docente('courses') . ' ORDER BY title'
-        );
-        $consulta->execute(parametros_cursos_docente((int) $usuario['id']));
+        if (!docente_imparte_algun_curso((int) $usuario['id'])) {
+            return [];
+        }
+        $consulta = bd()->query('SELECT id, title, code FROM courses ORDER BY title');
         return $consulta->fetchAll();
     }
     $consulta = bd()->prepare(

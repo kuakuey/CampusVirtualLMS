@@ -36,16 +36,19 @@ if ($usuario['role'] === 'admin' || $usuario['role'] === 'gestor') {
         ['label' => 'Tareas', 'value' => contar_consulta('SELECT COUNT(*) FROM assignments a JOIN courses c ON c.id = a.course_id WHERE ' . $condCursos, $paramsDocente), 'icon' => 'bi-clipboard-check', 'class' => 'icon-amber'],
         ['label' => 'Por calificar', 'value' => contar_consulta('SELECT COUNT(*) FROM submissions s JOIN assignments a ON a.id = s.assignment_id JOIN courses c ON c.id = a.course_id LEFT JOIN grades g ON g.submission_id = s.id WHERE ' . $condCursos . ' AND g.id IS NULL', $paramsDocente), 'icon' => 'bi-pencil-square', 'class' => 'icon-rose'],
     ];
-    $stmt = bd()->prepare(
-        'SELECT c.*, cat.name AS category_name,
-                (SELECT COUNT(*) FROM enrollments e WHERE e.course_id = c.id AND e.status = "active") AS students
-         FROM courses c
-         LEFT JOIN categories cat ON cat.id = c.category_id
-         WHERE ' . $condCursos . ' AND c.status NOT IN ("draft", "archived")
-         ORDER BY c.created_at DESC'
-    );
-    $stmt->execute($paramsDocente);
-    $cursosRecientes = $stmt->fetchAll();
+    if (docente_imparte_algun_curso($tid)) {
+        $stmt = bd()->query(
+            'SELECT c.*, cat.name AS category_name,
+                    (SELECT COUNT(*) FROM enrollments e WHERE e.course_id = c.id AND e.status = "active") AS students
+             FROM courses c
+             LEFT JOIN categories cat ON cat.id = c.category_id
+             WHERE c.status NOT IN ("draft", "archived")
+             ORDER BY c.created_at DESC LIMIT 6'
+        );
+        $cursosRecientes = $stmt->fetchAll();
+    } else {
+        $cursosRecientes = [];
+    }
 
     $stmt = bd()->prepare(
         'SELECT s.*, a.title AS assignment_title, u.name AS student_name, c.title AS course_title, c.id AS course_id

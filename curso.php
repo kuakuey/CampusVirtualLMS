@@ -14,10 +14,13 @@ if (!$curso) {
 $esPropietario = es_propietario_curso($curso, $usuario);
 $puedeEliminar = puede_eliminar_curso($curso, $usuario);
 $esDocenteAsignado = $esPropietario || ($usuario['role'] === 'teacher' && es_docente_modulo_curso($id, (int) $usuario['id']));
+$docenteColega = !$esDocenteAsignado
+    && $usuario['role'] === 'teacher'
+    && docente_imparte_algun_curso((int) $usuario['id']);
 $matriculado = esta_matriculado($id);
-$vistaPrevia = !$esDocenteAsignado && !$matriculado && $usuario['role'] === 'student' && $curso['status'] === 'published';
+$vistaPrevia = !$esDocenteAsignado && !$docenteColega && !$matriculado && $usuario['role'] === 'student' && $curso['status'] === 'published';
 
-if (!$esDocenteAsignado && !$matriculado && !$vistaPrevia) {
+if (!$esDocenteAsignado && !$docenteColega && !$matriculado && !$vistaPrevia) {
     mensaje_flash('danger', 'No tienes acceso a este curso.');
     redirigir($usuario['role'] === 'student' ? 'catalogo.php' : 'cursos.php');
 }
@@ -338,19 +341,6 @@ if ($pestaña === 'asistencia') {
 // --- Datos por pestaña ---
 $subcursos = obtener_subcursos_curso($id);
 $lecciones = obtener_lecciones_curso($id);
-// Docente de módulo (no titular): solo ve los módulos que imparte
-if (!$esPropietario && $usuario['role'] === 'teacher' && $esDocenteAsignado) {
-    $idDocenteActual = (int) $usuario['id'];
-    $subcursos = array_values(array_filter($subcursos, static function (array $subcurso) use ($idDocenteActual): bool {
-        return (int) ($subcurso['teacher_id'] ?? 0) === $idDocenteActual;
-    }));
-    $idsModulosDocente = array_map(static function (array $subcurso): int {
-        return (int) $subcurso['id'];
-    }, $subcursos);
-    $lecciones = array_values(array_filter($lecciones, static function (array $leccion) use ($idsModulosDocente): bool {
-        return in_array((int) ($leccion['subcourse_id'] ?? 0), $idsModulosDocente, true);
-    }));
-}
 $docentes = $esPropietario ? obtener_docentes_activos() : [];
 $mostrarSubcursos = count($subcursos) > 1;
 $leccionesPorSubcurso = [];
